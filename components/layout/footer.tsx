@@ -28,7 +28,7 @@ export function Footer({
     ["/prywatnosc", copy.linkPrivacy],
   ] as const;
   return (
-    <footer className="mt-20 bg-ink text-white">
+    <footer className="mt-20 bg-ink pb-[calc(6.75rem+env(safe-area-inset-bottom))] text-white md:pb-0">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-3">
         <div>
           <p className="font-display text-3xl">

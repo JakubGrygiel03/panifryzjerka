@@ -5,9 +5,9 @@ export function galleryCatalog(): SalonPhoto[] {
   return salonGallery.filter((photo) => photo.src !== "/salon/biz-05.jpg");
 }
 
-export function galleryPhotos(): SalonPhoto[] {
+export async function galleryPhotos(): Promise<SalonPhoto[]> {
   const catalog = galleryCatalog();
-  const saved = readCms().galleryOrder ?? [];
+  const saved = (await readCms()).galleryOrder ?? [];
   const rank = new Map(saved.map((src, index) => [src, index]));
   return [...catalog].sort((left, right) => {
     const leftRank = rank.get(left.src);

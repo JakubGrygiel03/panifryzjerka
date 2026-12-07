@@ -68,10 +68,11 @@ export async function loadCalendarDay(date: string, month: string): Promise<Cale
   const weekday = dayOfWeekInTimeZone(date, SALON.timezone);
   const windows = hours.filter((window) => window.dayOfWeek === weekday);
   const active = dayVisits.filter((row) => row.status !== "cancelled" && row.staffId === STAFF.iryna.id);
-  const visits: CalendarVisit[] = active
+  const visits: CalendarVisit[] = await Promise.all(
+    active
     .sort((left, right) => left.startsAt.localeCompare(right.startsAt))
-    .map((row) => {
-      const match = findPublishedVariant(row.serviceId);
+    .map(async (row) => {
+      const match = await findPublishedVariant(row.serviceId);
       const visitEnd = match
         ? new Date(new Date(row.startsAt).getTime() + match.variant.durationMinutes * 60_000).toISOString()
         : row.endsAt;
@@ -84,7 +85,8 @@ export async function loadCalendarDay(date: string, month: string): Promise<Cale
         endsAt: row.endsAt,
         timeLabel: `${formatWarsawTime(row.startsAt)}–${formatWarsawTime(visitEnd)}`,
       };
-    });
+    }),
+  );
 
   const counts = new Map<string, number>();
   for (const row of monthVisits) {

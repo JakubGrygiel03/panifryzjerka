@@ -7,15 +7,15 @@ function side(value: unknown): ComparisonSide {
   return value === "left" ? "left" : "right";
 }
 
-export function getHeroSlides(): HeroSlide[] {
-  const cms = readCms();
+export async function getHeroSlides(): Promise<HeroSlide[]> {
+  const cms = await readCms();
   const saved = (cms.heroSlides ?? []).map(String).filter(isSalonImagePath);
   const sources = (saved.length ? saved : [...DEFAULT_HERO_SLIDES]).slice(0, 12);
   return sources.map((src) => ({ src, devices: normalizeDevices(cms.heroDevices?.[src]) }));
 }
 
-export function getComparisons(): ComparisonPair[] {
-  const saved = readCms().comparisons;
+export async function getComparisons(): Promise<ComparisonPair[]> {
+  const saved = (await readCms()).comparisons;
   if (!saved) return DEFAULT_COMPARISONS;
   const rows: ComparisonPair[] = [];
   for (const item of saved) {

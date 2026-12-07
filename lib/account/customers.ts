@@ -84,7 +84,7 @@ async function remoteCustomer(column: "email" | "id", value: string) {
   if (!isSupabaseAdminConfigured()) return undefined;
   const admin = createAdminClient();
   const { data, error } = await admin.from("customers").select("id,email,name,phone,password_hash,created_at").eq(column, value).maybeSingle();
-  if (error) return undefined;
+  if (error) throw new Error("Nie udało się odczytać konta.");
   return data ? fromRow(data as CustomerRow) : null;
 }
 
@@ -123,8 +123,11 @@ export async function registerCustomer(input: { email: string; name: string; pho
       password_hash: user.passwordHash,
       created_at: user.createdAt,
     });
-    if (!error) return toPublic(user);
+    if (error?.code === "23505") throw new Error("Konto z tym e-mailem już istnieje. Zaloguj się.");
+    if (error) throw new Error("Nie udało się założyć konta.");
+    return toPublic(user);
   }
+  if (process.env.NODE_ENV === "production") throw new Error("Konta wymagają konfiguracji Supabase.");
   const users = readFile();
   if (users.users.length >= 2000) throw new Error("full");
   users.users.push(user);
@@ -138,9 +141,10 @@ export async function setCustomerPassword(email: string, password: string) {
   if (isSupabaseAdminConfigured()) {
     const admin = createAdminClient();
     const { data, error } = await admin.from("customers").update({ password_hash: passwordHash }).eq("email", key).select("id");
-    if (!error && data && data.length > 0) return true;
-    if (!error) return false;
+    if (error) throw new Error("Nie udało się zapisać hasła.");
+    return Boolean(data && data.length > 0);
   }
+  if (process.env.NODE_ENV === "production") throw new Error("Konta wymagają konfiguracji Supabase.");
   const data = readFile();
   const user = data.users.find((item) => item.email === key);
   if (!user) return false;

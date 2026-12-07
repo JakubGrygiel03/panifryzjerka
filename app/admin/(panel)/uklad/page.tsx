@@ -4,5 +4,5 @@ import { listMedia } from "@/lib/media/library";
 
 export default async function LayoutPage() {
   const media = await listMedia();
-  return <LayoutEditor initial={getHomeSections()} media={media} />;
+  return <LayoutEditor initial={await getHomeSections()} media={media} />;
 }

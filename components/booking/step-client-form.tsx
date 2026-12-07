@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createAppointment } from "@/actions/create-appointment";
+import { canonicalPhone } from "@/lib/booking/phone";
 import { formatWarsawDate, formatWarsawTime } from "@/lib/utils";
 import { t } from "@/lib/i18n";
 import { useBookingStore } from "@/store/use-booking-store";
@@ -40,6 +41,11 @@ export function StepClientForm() {
     event.preventDefault();
     if (!variantId || !slotStaffId || !slotStart) return;
     const email = customerEmail.trim();
+    const phone = canonicalPhone(customerPhone);
+    if (!phone) {
+      setError(copy.phoneInvalid);
+      return;
+    }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
       setError(copy.emailInvalid);
       return;
@@ -51,7 +57,7 @@ export function StepClientForm() {
       staffId: slotStaffId,
       startsAt: slotStart,
       customerName,
-      customerPhone,
+      customerPhone: phone,
       customerEmail,
       notes,
       website,
@@ -63,7 +69,7 @@ export function StepClientForm() {
     }
     localStorage.setItem(
       "pf-customer",
-      JSON.stringify({ name: customerName, phone: customerPhone, email: customerEmail }),
+      JSON.stringify({ name: customerName, phone, email: customerEmail }),
     );
     sessionStorage.setItem("pf-confirmation", JSON.stringify(result.data));
     setConfirmation(result.data);
@@ -113,7 +119,7 @@ export function StepClientForm() {
       </label>
       <label className="block text-sm">
         {copy.phone}
-        <input required autoComplete="tel" inputMode="tel" value={customerPhone} onChange={(event) => setField("customerPhone", event.target.value)} className="mt-1 w-full rounded-2xl border border-pink-100 bg-white px-3 py-2" placeholder="880 606 454" />
+        <input required autoComplete="tel" inputMode="tel" value={customerPhone} onChange={(event) => setField("customerPhone", event.target.value)} className="mt-1 w-full rounded-2xl border border-pink-100 bg-white px-3 py-2" placeholder={copy.phonePlaceholder} />
       </label>
       <label className="block text-sm">
         {copy.email}

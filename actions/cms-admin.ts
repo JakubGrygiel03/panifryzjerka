@@ -76,7 +76,7 @@ export async function saveSettings(input: {
 }, source: Locale = "PL") {
   await requireAdmin();
   const parsed = settingsSchema.parse(input);
-  const current = readCms();
+  const current = await readCms();
   const previous = current.settings ?? {};
   const previousHours = previous.openingHours ?? [];
   let failed = 0;
@@ -124,7 +124,7 @@ const mailSchema = z.object({
 export async function saveMails(input: z.infer<typeof mailSchema>) {
   await requireAdmin();
   const parsed = mailSchema.parse(input);
-  const current = readCms();
+  const current = await readCms();
   await writeCms({
     ...current,
     settings: { ...(current.settings ?? {}), ...parsed },
@@ -151,7 +151,7 @@ export async function saveLengthGuide(guide: LengthGuide, source: Locale = "PL")
   const parsed = lengthGuideSchema.parse({ note: guide.note, items: guide.items });
   const items = LENGTH_ORDER.map((id) => parsed.items.find((item) => item.id === id)).filter((item) => item !== undefined);
   if (items.length !== 4) throw new Error("Szablon musi mieć wszystkie cztery długości.");
-  const previous = getLengthGuide();
+  const previous = await getLengthGuide();
   let failed = 0;
   const note = await alignPair(source, previous.note, parsed.note, previous.ru?.note ?? "", guide.ru?.note ?? "");
   if (note.failed) failed += 1;
@@ -168,7 +168,7 @@ export async function saveLengthGuide(guide: LengthGuide, source: Locale = "PL")
     nextItems.push({ id: item.id, title: title.pl, mark: mark.pl, hint: hint.pl });
     ruItems.push({ id: item.id, title: title.ru, mark: mark.ru, hint: hint.ru });
   }
-  const current = readCms();
+  const current = await readCms();
   await writeCms({ ...current, lengthGuide: { note: note.pl, items: nextItems, ru: { note: note.ru, items: ruItems } } });
   publish();
   return savedMessage(failed);
@@ -187,7 +187,7 @@ export async function savePrices(prices: Record<string, PricePatch>) {
       durationMinutes: Math.min(600, Math.max(5, Math.round(duration))),
     };
   }
-  const current = readCms();
+  const current = await readCms();
   await writeCms({ ...current, prices: clean });
   publish();
 }
@@ -200,7 +200,7 @@ export async function saveReviews(reviews: Review[], source: Locale = "PL") {
     text: z.string().trim().max(600),
     ru: z.object({ service: z.string().trim().max(80), text: z.string().trim().max(600) }).optional(),
   })).max(24).parse(reviews);
-  const previous = readCms().reviews ?? [];
+  const previous = (await readCms()).reviews ?? [];
   let failed = 0;
   const clean: Review[] = [];
   for (const [index, row] of loose.entries()) {
@@ -212,7 +212,7 @@ export async function saveReviews(reviews: Review[], source: Locale = "PL") {
     clean.push({ name: row.name, service: service.pl, text: text.pl, ru: { service: service.ru, text: text.ru } });
   }
   if (clean.length < 1) throw new Error("Zostaw przynajmniej jedną opinię.");
-  const current = readCms();
+  const current = await readCms();
   await writeCms({ ...current, reviews: clean });
   publish();
   return savedMessage(failed);
@@ -239,7 +239,7 @@ export async function saveSections(sections: HomeSection[], source: Locale = "PL
     .min(1)
     .max(40)
     .parse(sections);
-  const previous = getHomeSections();
+  const previous = await getHomeSections();
   let failed = 0;
   const translated: HomeSection[] = [];
   for (const section of clean) {
@@ -250,7 +250,7 @@ export async function saveSections(sections: HomeSection[], source: Locale = "PL
     if (eyebrow.failed || title.failed || body.failed) failed += 1;
     translated.push({ ...section, eyebrow: eyebrow.pl, title: title.pl, body: body.pl, ru: { eyebrow: eyebrow.ru, title: title.ru, body: body.ru } });
   }
-  const current = readCms();
+  const current = await readCms();
   await writeCms({ ...current, sections: translated });
   publish();
   return savedMessage(failed);
@@ -266,7 +266,7 @@ export async function saveFaq(faq: FaqItem[], source: Locale = "PL") {
     }))
     .max(30)
     .parse(faq);
-  const previous = getFaqItems();
+  const previous = await getFaqItems();
   let failed = 0;
   const clean: FaqItem[] = [];
   for (const row of loose.filter((item) => item.q || item.a || item.ru?.q || item.ru?.a)) {
@@ -278,7 +278,7 @@ export async function saveFaq(faq: FaqItem[], source: Locale = "PL") {
     clean.push({ q: question.pl, a: answer.pl, ru: { q: question.ru, a: answer.ru } });
   }
   if (clean.length < 1) throw new Error("Zostaw przynajmniej jedno pytanie i odpowiedź.");
-  const current = readCms();
+  const current = await readCms();
   await writeCms({ ...current, faq: clean });
   publish();
   return savedMessage(failed);
@@ -308,7 +308,7 @@ export async function saveShowcase(input: { heroSlides: string[]; heroDevices?: 
     )
     .max(12)
     .parse(input.comparisons);
-  const previous = getComparisons();
+  const previous = await getComparisons();
   let failed = 0;
   const translated: ComparisonPair[] = [];
   for (const pair of comparisons) {
@@ -319,7 +319,7 @@ export async function saveShowcase(input: { heroSlides: string[]; heroDevices?: 
     if (!title.pl) throw new Error("Każda metamorfoza potrzebuje nazwy.");
     translated.push({ ...pair, title: title.pl, text: text.pl, ru: { title: title.ru, text: text.ru } });
   }
-  const current = readCms();
+  const current = await readCms();
   await writeCms({ ...current, heroSlides, heroDevices, comparisons: translated });
   publish();
   return savedMessage(failed);
@@ -332,7 +332,7 @@ export async function saveGalleryOrder(order: string[]) {
   for (const src of allowed) {
     if (!clean.includes(src)) clean.push(src);
   }
-  const current = readCms();
+  const current = await readCms();
   await writeCms({ ...current, galleryOrder: clean });
   publish();
   return "Zapisane. Galeria na stronie jest w tej kolejności.";

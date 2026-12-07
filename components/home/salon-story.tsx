@@ -5,8 +5,8 @@ import { SALON } from "@/lib/brand";
 import { getFaqItems } from "@/lib/cms/store";
 import { AFTERCARE, PREP, SZYCIE } from "@/lib/content/guides";
 
-export function SalonStory() {
-  const faq = getFaqItems();
+export async function SalonStory() {
+  const faq = await getFaqItems();
   return (
     <div className="mx-auto max-w-6xl space-y-16 px-4 py-8 sm:px-6">
       <section>

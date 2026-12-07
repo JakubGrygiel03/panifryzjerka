@@ -10,11 +10,11 @@ import {
   buildIcs,
   googleCalendarUrl,
   sendBookingMails,
-  sendAppointmentSms,
 } from "@/lib/booking/notifications";
 import { bookingBackend, listPublicSlots, saveAppointment } from "@/lib/booking/repository";
 import type { ActionResult, BookingConfirmation } from "@/lib/booking/types";
 import { clientKey, rateLimit } from "@/lib/security/rate-limit";
+import { canonicalPhone } from "@/lib/booking/phone";
 import { formatWarsawDate, formatWarsawTime } from "@/lib/utils";
 
 const schema = z.object({
@@ -22,7 +22,11 @@ const schema = z.object({
   staffId: z.string().uuid(),
   startsAt: z.string().datetime(),
   customerName: z.string().trim().min(1).max(120),
-  customerPhone: z.string().trim().regex(/^[+0-9][0-9\s-]{4,20}$/, "Podaj numer telefonu."),
+  customerPhone: z
+    .string()
+    .trim()
+    .refine((value) => canonicalPhone(value) !== null, "Podaj pełny numer telefonu.")
+    .transform((value) => canonicalPhone(value) as string),
   customerEmail: z
     .string()
     .trim()
@@ -55,7 +59,7 @@ export async function createAppointment(input: unknown): Promise<ActionResult<Bo
   }
 
   const { findPublishedVariant } = await import("@/lib/cms/store");
-  const match = findPublishedVariant(parsed.data.variantId);
+  const match = await findPublishedVariant(parsed.data.variantId);
   if (!match || !match.group.staffIds.includes(parsed.data.staffId)) {
     return { ok: false, error: "Ta stylistka nie wykonuje wybranej usługi." };
   }
@@ -103,9 +107,7 @@ export async function createAppointment(input: unknown): Promise<ActionResult<Bo
       endsAt: saved.endsAt,
     });
 
-    let emailSent = false;
-    let smsSent = false;
-    emailSent = await sendBookingMails({
+    const emailSent = await sendBookingMails({
       to: saved.customerEmail ?? "",
       customerName: saved.customerName,
       customerPhone: saved.customerPhone,
@@ -114,8 +116,8 @@ export async function createAppointment(input: unknown): Promise<ActionResult<Bo
       ics,
     });
     const { recordEvent } = await import("@/lib/analytics/store");
-    recordEvent({ type: "book", path: "/rezerwacja", label: match.group.name });
-    smsSent = await sendAppointmentSms(saved.customerPhone, saved.startsAt);
+    await recordEvent({ type: "book", path: "/rezerwacja", label: match.group.name });
+    const smsSent = false;
     const visitDate = new Intl.DateTimeFormat("en-CA", {
       timeZone: SALON.timezone,
       year: "numeric",

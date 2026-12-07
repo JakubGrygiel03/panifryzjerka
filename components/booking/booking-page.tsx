@@ -7,14 +7,14 @@ import { DEFAULT_LENGTH_GUIDE, type LengthGuide } from "@/lib/content/length-gui
 import { useBookingStore } from "@/store/use-booking-store";
 
 export function BookingPage({ services, lengthGuide = DEFAULT_LENGTH_GUIDE }: { services: ServiceGroup[]; lengthGuide?: LengthGuide }) {
-  const openBooking = useBookingStore((state) => state.openBooking);
+  const preparePage = useBookingStore((state) => state.preparePage);
 
   useEffect(() => {
-    openBooking();
-  }, [openBooking]);
+    preparePage();
+  }, [preparePage]);
 
   return (
-    <div className="rounded-3xl bg-white p-5 shadow-sm">
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-3xl bg-white shadow-sm">
       <BookingFlow services={services} lengthGuide={lengthGuide} />
     </div>
   );

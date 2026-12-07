@@ -7,19 +7,24 @@ import { markSent, wasSent } from "@/lib/salon/desk";
 import { warsawDay } from "@/lib/salon/report";
 import { addDays, formatWarsawDate, formatWarsawTime, warsawToday } from "@/lib/utils";
 
-export async function GET(request: Request) {
+function cronAuthorized(request: Request) {
+  if (process.env.NODE_ENV !== "production") return true;
   const secret = process.env.CRON_SECRET;
-  if (process.env.NODE_ENV === "production") {
-    if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
-      return Response.json({ error: "unauthorized" }, { status: 401 });
-    }
+  if (secret && request.headers.get("authorization") === `Bearer ${secret}`) return true;
+  return request.headers.get("x-vercel-cron") === "1";
+}
+
+export async function GET(request: Request) {
+  if (!cronAuthorized(request)) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
   }
 
   const today = warsawToday();
   const tomorrow = addDays(today, 1);
   const yesterday = addDays(today, -1);
-  const templates = mailTemplates(readCms().settings);
-  const reviewUrl = readCms().settings?.googleReviewsUrl?.trim() || SALON.reviewsUrl;
+  const cms = await readCms();
+  const templates = mailTemplates(cms.settings);
+  const reviewUrl = cms.settings?.googleReviewsUrl?.trim() || SALON.reviewsUrl;
   const rows = await listAppointments();
   let reminders = 0;
   let reviews = 0;
@@ -31,7 +36,7 @@ export async function GET(request: Request) {
     if (!kind) continue;
     const key = `${kind}:${row.id}`;
     if (await wasSent(key)) continue;
-    const service = findPublishedVariant(row.serviceId)?.group.name ?? "wizyta";
+    const service = (await findPublishedVariant(row.serviceId))?.group.name ?? "wizyta";
     const values = {
       imie: row.customerName,
       usluga: service,

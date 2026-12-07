@@ -4,6 +4,7 @@ node_modules
 .env.local
 .env*.local
 .vercel
+data/cms.json
 data/local-booking.json
 data/time-offs.json
 data/push-subscriptions.json

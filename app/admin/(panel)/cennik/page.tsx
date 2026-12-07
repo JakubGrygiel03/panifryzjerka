@@ -7,7 +7,7 @@ export default async function PricesPage() {
   const content = await getSalonContent();
   return (
     <>
-      <LengthGuideForm guide={getLengthGuide()} />
+      <LengthGuideForm guide={await getLengthGuide()} />
       <PricesForm services={content.services} />
     </>
   );

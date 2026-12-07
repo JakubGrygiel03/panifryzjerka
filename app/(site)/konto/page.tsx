@@ -21,11 +21,18 @@ export default async function AccountPage() {
   const say = (text: string) => (locale === "RU" ? ruPhrase(text) : text);
   const customer = await getCustomer();
   if (!customer) redirect("/konto/logowanie");
-  const rows = (await listAppointments()).filter((row) => {
-    const sameId = row.customerId && row.customerId === customer.id;
-    const sameEmail = row.customerEmail?.toLowerCase() === customer.email;
-    return Boolean(sameId || sameEmail);
-  });
+  const rows = await Promise.all(
+    (await listAppointments())
+      .filter((row) => {
+        const sameId = row.customerId && row.customerId === customer.id;
+        const sameEmail = row.customerEmail?.toLowerCase() === customer.email;
+        return Boolean(sameId || sameEmail);
+      })
+      .map(async (row) => ({
+        ...row,
+        serviceName: (await findPublishedVariant(row.serviceId))?.group.name ?? "Wizyta",
+      })),
+  );
 
   return (
     <main className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
@@ -52,7 +59,7 @@ export default async function AccountPage() {
         <ul className="mt-4 grid gap-3">
           {rows.map((row) => (
             <li key={row.id} className="rounded-[1.75rem] bg-white p-5 ring-1 ring-pink-100">
-              <p className="font-semibold text-ink">{say(findPublishedVariant(row.serviceId)?.group.name ?? "Wizyta")}</p>
+              <p className="font-semibold text-ink">{say(row.serviceName)}</p>
               <p className="mt-1 text-sm text-ink/75">
                 {formatWarsawDate(row.startsAt)} · {formatWarsawTime(row.startsAt)}
               </p>

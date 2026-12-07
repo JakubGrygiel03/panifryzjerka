@@ -48,8 +48,12 @@ async function saveRemoteReset(row: { hash: string; email: string; role: ResetRo
 export async function createReset(email: string, role: ResetRow["role"]) {
   const token = randomBytes(32).toString("base64url");
   const now = Date.now();
-  const saved = await saveRemoteReset({ hash: hashToken(token), email, role, exp: new Date(now + TTL_MS).toISOString() });
-  if (saved) return token;
+  if (isSupabaseAdminConfigured()) {
+    const saved = await saveRemoteReset({ hash: hashToken(token), email, role, exp: new Date(now + TTL_MS).toISOString() });
+    if (!saved) throw new Error("Nie udało się zapisać linku do hasła.");
+    return token;
+  }
+  if (process.env.NODE_ENV === "production") throw new Error("Reset hasła wymaga konfiguracji Supabase.");
   const rows = readRows().filter((row) => row.exp > now && row.email !== email);
   rows.push({ hash: hashToken(token), email, role, exp: now + TTL_MS });
   await writeRows(rows.slice(-40));
@@ -62,12 +66,12 @@ export async function peekReset(token: string) {
   if (isSupabaseAdminConfigured()) {
     const admin = createAdminClient();
     const { data, error } = await admin.from("password_resets").select("email,role,exp").eq("hash", hash).maybeSingle();
-    if (!error) {
-      if (!data || new Date(data.exp).getTime() < Date.now()) return null;
-      if (data.role !== "customer" && data.role !== "admin") return null;
-      return { email: data.email as string, role: data.role };
-    }
+    if (error) return null;
+    if (!data || new Date(data.exp).getTime() < Date.now()) return null;
+    if (data.role !== "customer" && data.role !== "admin") return null;
+    return { email: data.email as string, role: data.role };
   }
+  if (process.env.NODE_ENV === "production") return null;
   const row = readRows().find((item) => item.hash === hash && item.exp > Date.now());
   return row ? { email: row.email, role: row.role } : null;
 }
@@ -79,8 +83,10 @@ export async function consumeReset(token: string) {
   if (isSupabaseAdminConfigured()) {
     const admin = createAdminClient();
     const { error } = await admin.from("password_resets").delete().eq("hash", hash);
-    if (!error) return found;
+    if (error) return null;
+    return found;
   }
+  if (process.env.NODE_ENV === "production") return null;
   await writeRows(readRows().filter((row) => row.hash !== hash));
   return found;
 }

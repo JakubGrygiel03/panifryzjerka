@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { readCms } from "@/lib/cms/store";
+import { readJson, saveDocument } from "@/lib/persist/documents";
+import { createAdminClient, isSupabaseAdminConfigured } from "@/lib/supabase/admin";
 import {
   isSalonImagePath,
   LIBRARY_MAX_BYTES,
@@ -22,7 +24,7 @@ type MediaIndex = { items: MediaEntry[] };
 
 const SALON_DIR = path.join(process.cwd(), "public", "salon");
 const LIBRARY_DIR = path.join(SALON_DIR, "library");
-const INDEX_FILE = path.join(process.cwd(), "data", "media-index.json");
+const BUCKET = "salon-library";
 
 export class MediaError extends Error {}
 
@@ -49,19 +51,32 @@ function sniff(data: Buffer) {
 }
 
 async function readIndex(): Promise<MediaIndex> {
-  try {
-    const parsed = JSON.parse(await readFile(INDEX_FILE, "utf8")) as MediaIndex;
-    return { items: Array.isArray(parsed.items) ? parsed.items : [] };
-  } catch {
-    return { items: [] };
-  }
+  const parsed = await readJson<MediaIndex>("media-index", { items: [] });
+  return { items: Array.isArray(parsed.items) ? parsed.items : [] };
 }
 
 async function writeIndex(index: MediaIndex) {
-  await mkdir(path.dirname(INDEX_FILE), { recursive: true });
-  const temp = `${INDEX_FILE}.tmp`;
-  await writeFile(temp, JSON.stringify(index), "utf8");
-  await rename(temp, INDEX_FILE);
+  await saveDocument("media-index", index);
+}
+
+async function putUpload(filename: string, output: Buffer) {
+  if (isSupabaseAdminConfigured()) {
+    const admin = createAdminClient();
+    const { error } = await admin.storage.from(BUCKET).upload(filename, output, {
+      contentType: "image/webp",
+      upsert: false,
+    });
+    if (error && !/already exists|duplicate/i.test(error.message)) {
+      throw new MediaError("Nie udało się zapisać zdjęcia.");
+    }
+    return;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new MediaError("Zdjęcia wymagają konfiguracji Supabase.");
+  }
+  await mkdir(LIBRARY_DIR, { recursive: true });
+  const abs = path.resolve(LIBRARY_DIR, filename);
+  await writeFile(abs, output);
 }
 
 async function collect(dir: string, srcPrefix: string, kind: MediaKind) {
@@ -94,11 +109,11 @@ async function describe(file: { abs: string; src: string; kind: MediaKind; bytes
 
 async function refreshIndex() {
   const current = await readIndex();
-  const files = [
-    ...(await collect(SALON_DIR, "/salon/", "catalog")),
-    ...(await collect(LIBRARY_DIR, "/salon/library/", "upload")),
-  ];
-  let changed = files.length !== current.items.length;
+  const catalogFiles = await collect(SALON_DIR, "/salon/", "catalog");
+  const localUploads = isSupabaseAdminConfigured() ? [] : await collect(LIBRARY_DIR, "/salon/library/", "upload");
+  const files = [...catalogFiles, ...localUploads];
+  const keptUploads = isSupabaseAdminConfigured() ? current.items.filter((item) => item.kind === "upload") : [];
+  let changed = catalogFiles.length + keptUploads.length + localUploads.length !== current.items.length;
   const items: MediaEntry[] = [];
   for (const file of files) {
     const previous = current.items.find((item) => item.src === file.src);
@@ -106,6 +121,7 @@ async function refreshIndex() {
     if (!previous || previous.hash !== next.hash || previous.mtimeMs !== next.mtimeMs) changed = true;
     items.push(next);
   }
+  items.push(...keptUploads);
   const index = { items };
   if (changed) await writeIndex(index);
   return index;
@@ -149,11 +165,13 @@ async function storeUploadInner(input: Buffer) {
   const root = path.resolve(LIBRARY_DIR);
   if (!abs.startsWith(`${root}${path.sep}`)) throw new MediaError("Niedozwolona nazwa pliku.");
 
-  try {
-    const stat = await lstat(abs);
-    if (stat.isFile()) return { src, bytes: stat.size, kind: "upload" as const, reused: true };
-  } catch {
-    // Pliku jeszcze nie ma — zapisujemy jedną skompresowaną kopię.
+  if (!isSupabaseAdminConfigured()) {
+    try {
+      const stat = await lstat(abs);
+      if (stat.isFile()) return { src, bytes: stat.size, kind: "upload" as const, reused: true };
+    } catch {
+      // Pliku jeszcze nie ma — zapisujemy jedną skompresowaną kopię.
+    }
   }
 
   const uploads = index.items.filter((item) => item.kind === "upload");
@@ -167,20 +185,14 @@ async function storeUploadInner(input: Buffer) {
     throw new MediaError("Brak miejsca na kolejne zdjęcia. Limit wgranych plików to 25 MB.");
   }
 
-  await mkdir(LIBRARY_DIR, { recursive: true });
-  try {
-    await writeFile(abs, output);
-  } catch {
-    throw new MediaError("Na tym serwerze nie da się zapisać pliku. Wgraj zdjęcie na komputerze z panelem.");
-  }
-  const stat = await lstat(abs);
-  index.items.push({ src, hash, bytes: output.length, kind: "upload", mtimeMs: stat.mtimeMs });
+  await putUpload(filename, output);
+  index.items.push({ src, hash, bytes: output.length, kind: "upload", mtimeMs: Date.now() });
   await writeIndex(index);
   return { src, bytes: output.length, kind: "upload" as const, reused: false };
 }
 
-function sectionUses(src: string) {
-  const sections = readCms().sections ?? [];
+async function sectionUses(src: string) {
+  const sections = (await readCms()).sections ?? [];
   return sections.some((section) => section?.image === src);
 }
 
@@ -188,17 +200,23 @@ async function removeUploadInner(src: string) {
   if (!src.startsWith("/salon/library/") || !isSalonImagePath(src)) {
     throw new MediaError("Zdjęcia z katalogu salonu zostają w jednym wspólnym miejscu.");
   }
-  if (sectionUses(src)) {
+  if (await sectionUses(src)) {
     throw new MediaError("To zdjęcie jest podpięte do sekcji. Odłącz je w układzie strony.");
   }
   const filename = src.slice("/salon/library/".length);
   const abs = path.resolve(LIBRARY_DIR, filename);
   const root = path.resolve(LIBRARY_DIR);
   if (!abs.startsWith(`${root}${path.sep}`)) throw new MediaError("Niedozwolona nazwa pliku.");
-  try {
-    await unlink(abs);
-  } catch {
-    throw new MediaError("Plik już nie istnieje.");
+  if (isSupabaseAdminConfigured()) {
+    const admin = createAdminClient();
+    const { error } = await admin.storage.from(BUCKET).remove([filename]);
+    if (error) throw new MediaError("Nie udało się usunąć zdjęcia.");
+  } else {
+    try {
+      await unlink(abs);
+    } catch {
+      throw new MediaError("Plik już nie istnieje.");
+    }
   }
   const index = await readIndex();
   await writeIndex({ items: index.items.filter((item) => item.src !== src) });

@@ -3,6 +3,6 @@ import { getComparisons, getHeroSlides } from "@/lib/cms/showcase";
 import { listMedia } from "@/lib/media/library";
 
 export default async function ShowcasePage() {
-  const [hero, comparisons, media] = await Promise.all([Promise.resolve(getHeroSlides()), Promise.resolve(getComparisons()), listMedia()]);
+  const [hero, comparisons, media] = await Promise.all([getHeroSlides(), getComparisons(), listMedia()]);
   return <ShowcaseForm hero={hero} comparisons={comparisons} media={media} />;
 }

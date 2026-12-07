@@ -5,7 +5,7 @@ import { listMedia } from "@/lib/media/library";
 
 export default async function MediaPage() {
   const items = await listMedia();
-  const photos = galleryPhotos().map((photo) => ({ src: photo.src, alt: photo.alt }));
+  const photos = (await galleryPhotos()).map((photo) => ({ src: photo.src, alt: photo.alt }));
   return (
     <>
       <GalleryOrder photos={photos} />

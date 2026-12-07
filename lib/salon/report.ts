@@ -13,8 +13,8 @@ export function warsawDay(iso: string) {
   }).format(new Date(iso));
 }
 
-function serviceOf(serviceId: string) {
-  const match = findPublishedVariant(serviceId);
+async function serviceOf(serviceId: string) {
+  const match = await findPublishedVariant(serviceId);
   return {
     name: match?.group.name ?? "Wizyta",
     priceCents: match?.variant.priceCents ?? 0,
@@ -48,8 +48,8 @@ export async function clientCards(): Promise<ClientCard[]> {
     list.push(row);
     grouped.set(key, list);
   }
-  return [...grouped.entries()]
-    .map(([key, visits]) => {
+  const cards = await Promise.all(
+    [...grouped.entries()].map(async ([key, visits]) => {
       const latest = [...visits].sort((left, right) => right.startsAt.localeCompare(left.startsAt));
       const head = latest[0];
       return {
@@ -58,19 +58,22 @@ export async function clientCards(): Promise<ClientCard[]> {
         phone: head.customerPhone,
         email: latest.find((row) => row.customerEmail)?.customerEmail ?? "",
         note: notes[key] ?? "",
-        visits: latest.map((row) => {
-          const service = serviceOf(row.serviceId);
-          return {
-            id: row.id,
-            when: `${formatWarsawDate(row.startsAt)}, ${formatWarsawTime(row.startsAt)}`,
-            service: service.name,
-            price: formatPln(service.priceCents),
-            status: row.status,
-          };
-        }),
+        visits: await Promise.all(
+          latest.map(async (row) => {
+            const service = await serviceOf(row.serviceId);
+            return {
+              id: row.id,
+              when: `${formatWarsawDate(row.startsAt)}, ${formatWarsawTime(row.startsAt)}`,
+              service: service.name,
+              price: formatPln(service.priceCents),
+              status: row.status,
+            };
+          }),
+        ),
       };
-    })
-    .sort((left, right) => left.name.localeCompare(right.name, "pl"));
+    }),
+  );
+  return cards.sort((left, right) => left.name.localeCompare(right.name, "pl"));
 }
 
 export async function homePulse() {
@@ -99,8 +102,8 @@ export async function bookingReport() {
   const rows = await listAppointments();
   const today = warsawToday();
   const month = today.slice(0, 7);
-  const people: PeopleRow[] = rows.map((row) => {
-    const service = serviceOf(row.serviceId);
+  const people: PeopleRow[] = await Promise.all(rows.map(async (row) => {
+    const service = await serviceOf(row.serviceId);
     return {
       id: row.id,
       name: row.customerName,
@@ -112,7 +115,7 @@ export async function bookingReport() {
       status: row.status,
       day: warsawDay(row.startsAt),
     };
-  });
+  }));
   const inMonth = people.filter((row) => row.day.startsWith(month) && row.status !== "cancelled");
   const upcoming = people
     .filter((row) => row.day >= today && row.status !== "cancelled")

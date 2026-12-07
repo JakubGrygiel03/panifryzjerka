@@ -21,6 +21,7 @@ type BookingState = {
   confirmation: BookingConfirmation | null;
   openBooking: (groupId?: string, variantId?: string) => void;
   closeBooking: () => void;
+  preparePage: () => void;
   setStep: (step: 1 | 2 | 3 | 4) => void;
   setGroup: (groupId: string) => void;
   setVariant: (variantId: string) => void;
@@ -61,6 +62,7 @@ export const useBookingStore = create<BookingState>((set) => ({
       staffId: STAFF.iryna.id,
     }),
   closeBooking: () => set({ open: false }),
+  preparePage: () => set({ ...empty, open: false }),
   setStep: (step) => set({ step }),
   setGroup: (groupId) => set({ groupId, variantId: null, slotStart: null, slotEnd: null, slotStaffId: null }),
   setVariant: (variantId) => set({ variantId, slotStart: null, slotEnd: null, slotStaffId: null }),

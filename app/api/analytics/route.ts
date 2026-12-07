@@ -10,6 +10,6 @@ export async function POST(request: Request) {
   const label = typeof body?.label === "string" ? body.label.trim().slice(0, 80) : "";
   const visitor = typeof body?.visitor === "string" && /^[a-zA-Z0-9-]{8,40}$/.test(body.visitor) ? body.visitor : undefined;
   if (type === "click" && !label) return new Response(null, { status: 204 });
-  recordEvent({ type, path: pathName, label: label || undefined, visitor });
+  await recordEvent({ type, path: pathName, label: label || undefined, visitor });
   return new Response(null, { status: 204 });
 }

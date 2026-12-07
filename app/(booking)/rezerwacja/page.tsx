@@ -10,9 +10,11 @@ export const metadata: Metadata = { title: "Rezerwacja" };
 export default async function ReservationPage() {
   const [content, locale] = await Promise.all([getSalonContent(), getRequestLocale()]);
   return (
-    <section className="mx-auto max-w-3xl px-4 py-10">
-      <h1 className="mb-6 font-display text-4xl">Rezerwacja online</h1>
-      <BookingPage services={content.services} lengthGuide={presentLengthGuide(getLengthGuide(), locale)} />
+    <section className="mx-auto flex h-[calc(100dvh-8.5rem)] max-w-3xl flex-col px-4 pt-4 md:h-[calc(100dvh-6.5rem)] md:py-6">
+      <h1 className="mb-3 shrink-0 font-display text-3xl md:mb-4 md:text-4xl">Rezerwacja online</h1>
+      <div className="min-h-0 flex-1">
+        <BookingPage services={content.services} lengthGuide={presentLengthGuide(await getLengthGuide(), locale)} />
+      </div>
     </section>
   );
 }

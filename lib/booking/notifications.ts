@@ -90,7 +90,7 @@ export async function sendBookingMails(input: {
   startsAt: string;
   ics: string;
 }): Promise<boolean> {
-  const templates = mailTemplates(readCms().settings);
+  const templates = mailTemplates((await readCms()).settings);
   const values = {
     imie: input.customerName,
     usluga: input.serviceName,
@@ -117,7 +117,8 @@ export async function sendBookingMails(input: {
   return clientOk;
 }
 
-export function mailPreview(kind: MailKind, templates = mailTemplates(readCms().settings)) {
+export async function mailPreview(kind: MailKind, templates?: ReturnType<typeof mailTemplates>) {
+  const resolved = templates ?? mailTemplates((await readCms()).settings);
   const values = {
     imie: "Anna",
     usluga: "Szycie siwizny",
@@ -127,8 +128,8 @@ export function mailPreview(kind: MailKind, templates = mailTemplates(readCms().
     mail: kind === "salon" ? "anna@example.com" : "",
     opinia: SALON.reviewsUrl,
   };
-  const subject = kind === "salon" ? templates.emailSalonSubject : kind === "reminder" ? templates.emailReminderSubject : kind === "review" ? templates.emailReviewSubject : templates.emailClientSubject;
-  const body = kind === "salon" ? templates.emailSalonBody : kind === "reminder" ? templates.emailReminderBody : kind === "review" ? templates.emailReviewBody : templates.emailClientBody;
+  const subject = kind === "salon" ? resolved.emailSalonSubject : kind === "reminder" ? resolved.emailReminderSubject : kind === "review" ? resolved.emailReviewSubject : resolved.emailClientSubject;
+  const body = kind === "salon" ? resolved.emailSalonBody : kind === "reminder" ? resolved.emailReminderBody : kind === "review" ? resolved.emailReviewBody : resolved.emailClientBody;
   return { subject: fillMail(subject, values), html: brandedHtml(fillMail(body, values), values) };
 }
 

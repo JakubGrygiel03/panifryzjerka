@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { canonicalPhone } from "@/lib/booking/phone";
 import { addWait } from "@/lib/salon/desk";
 import { clientKey, rateLimit } from "@/lib/security/rate-limit";
 import { sameOrigin } from "@/lib/security/origin";
@@ -18,8 +19,8 @@ export async function POST(request: Request) {
   }
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Uzupełnij imię i telefon." }, { status: 400 });
-  const digits = parsed.data.phone.replace(/\D/g, "");
-  if (digits.length < 9) return NextResponse.json({ error: "Uzupełnij imię i telefon." }, { status: 400 });
-  await addWait(parsed.data);
+  const phone = canonicalPhone(parsed.data.phone);
+  if (!phone) return NextResponse.json({ error: "Uzupełnij imię i telefon." }, { status: 400 });
+  await addWait({ ...parsed.data, phone });
   return NextResponse.json({ ok: true });
 }

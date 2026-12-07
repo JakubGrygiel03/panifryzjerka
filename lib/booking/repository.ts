@@ -118,7 +118,7 @@ async function loadTimeOffs(staffIds: string[], dayStart: Date, dayEnd: Date) {
 }
 
 async function loadWorkingHours(staffIds: string[]) {
-  const fromCms = cmsWorkingHours();
+  const fromCms = await cmsWorkingHours();
   if (bookingBackend() !== "supabase") {
     return new Map(staffIds.map((staffId) => [staffId, fromCms]));
   }
@@ -146,7 +146,7 @@ async function loadWorkingHours(staffIds: string[]) {
 }
 
 export async function buildSlotInput(date: string, variantId: string, staffId: string): Promise<SlotCalculatorInput> {
-  const match = findPublishedVariant(variantId);
+  const match = await findPublishedVariant(variantId);
   if (!match) throw new Error("Nie znaleziono usługi.");
 
   const staffIds = staffId === "any" ? match.group.staffIds : match.group.staffIds.filter((id) => id === staffId);
@@ -160,9 +160,10 @@ export async function buildSlotInput(date: string, variantId: string, staffId: s
     loadWorkingHours(staffIds),
   ]);
 
+  const fallbackHours = await cmsWorkingHours();
   const staff: StaffDayInput[] = staffIds.map((id) => ({
     staffId: id,
-    workingHours: hours.get(id) ?? cmsWorkingHours(),
+    workingHours: hours.get(id) ?? fallbackHours,
     timeOffs: timeOffs.get(id) ?? [],
     appointments: appointments
       .filter((row) => row.staffId === id && row.status !== "cancelled")
@@ -182,7 +183,7 @@ export async function buildSlotInput(date: string, variantId: string, staffId: s
 export async function listPublicSlots(date: string, variantId: string, staffId: string): Promise<PublicSlot[]> {
   const input = await buildSlotInput(date, variantId, staffId);
   input.slotIntervalMinutes = 30;
-  input.leadMinutes = bookingLeadMinutes();
+  input.leadMinutes = await bookingLeadMinutes();
   const slots = calculateGrid(input);
   return slots.map((slot) => ({
     start: slot.start.toISOString(),
@@ -318,15 +319,15 @@ export async function updateAppointmentStatus(id: string, status: AppointmentSta
 
 export async function listStaffWorkingHours(staffId: string) {
   const hours = await loadWorkingHours([staffId]);
-  return hours.get(staffId) ?? cmsWorkingHours();
+  return hours.get(staffId) ?? (await cmsWorkingHours());
 }
 
 export async function listAppointmentsBetween(start: Date, end: Date) {
   return loadAppointments(start, end);
 }
 
-export function assertCatalogStaff(variantId: string, staffId: string) {
-  const match = findPublishedVariant(variantId);
+export async function assertCatalogStaff(variantId: string, staffId: string) {
+  const match = await findPublishedVariant(variantId);
   if (!match) return null;
   if (!match.group.staffIds.includes(staffId)) return null;
   return match;

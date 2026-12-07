@@ -5,5 +5,5 @@ import { getRequestLocale } from "@/lib/request-locale";
 
 export default async function HomePage() {
   const [content, locale] = await Promise.all([getSalonContent(), getRequestLocale()]);
-  return <HomeSections sections={getHomeSections()} content={content} locale={locale} />;
+  return <HomeSections sections={await getHomeSections()} content={content} locale={locale} />;
 }

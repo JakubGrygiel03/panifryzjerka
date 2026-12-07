@@ -31,8 +31,8 @@ function cleanSection(value: unknown): HomeSection | null {
   };
 }
 
-export function getHomeSections(): HomeSection[] {
-  const saved = readCms().sections?.map(cleanSection).filter((item): item is HomeSection => Boolean(item)) ?? [];
+export async function getHomeSections(): Promise<HomeSection[]> {
+  const saved = (await readCms()).sections?.map(cleanSection).filter((item): item is HomeSection => Boolean(item)) ?? [];
   if (saved.length === 0) return defaultSections();
   const missing = defaultSections().filter((item) => !saved.some((row) => row.type === item.type && row.type !== "tekst"));
   return [...saved, ...missing];

@@ -60,7 +60,7 @@ export function StepDateTime() {
   const setDate = useBookingStore((state) => state.setDate);
   const setSlot = useBookingStore((state) => state.setSlot);
   const [slots, setSlots] = useState<PublicSlot[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const today = warsawToday();
   const days = Array.from({ length: 14 }, (_, index) => addDays(today, index));
@@ -72,18 +72,28 @@ export function StepDateTime() {
   }, [date, setDate, today]);
 
   useEffect(() => {
-    if (!variantId || closed) return;
+    if (!variantId || closed) {
+      setSlots([]);
+      setPhase("ready");
+      return;
+    }
     const controller = new AbortController();
-    setLoading(true);
+    setSlots([]);
+    setPhase("loading");
     setError("");
     const params = new URLSearchParams({ date: activeDate, variantId, staffId });
     fetch(`/api/booking/slots?${params.toString()}`, { signal: controller.signal })
       .then(readSlots)
-      .then(setSlots)
-      .catch((fetchError: Error) => {
-        if (fetchError.name !== "AbortError") setError(fetchError.message);
+      .then((next) => {
+        setSlots(next);
+        setPhase("ready");
       })
-      .finally(() => setLoading(false));
+      .catch((fetchError: Error) => {
+        if (fetchError.name === "AbortError") return;
+        setSlots([]);
+        setError(fetchError.message);
+        setPhase("error");
+      });
     return () => controller.abort();
   }, [activeDate, variantId, staffId, closed]);
 
@@ -134,10 +144,10 @@ export function StepDateTime() {
         <p className="mt-1 shrink-0 text-sm text-mauve">{locale === "RU" ? "Выберите время начала." : "Wybierz godzinę rozpoczęcia."}</p>
       )}
       {closed ? <p className="mt-3 text-sm text-ink">{locale === "RU" ? "В воскресенье салон закрыт. Выберите другой день." : "W niedzielę salon jest nieczynny. Wybierz inny dzień."}</p> : null}
-      {loading ? <p className="mt-3 text-sm text-mauve">{locale === "RU" ? "Ищу время…" : "Szukam godzin…"}</p> : null}
+      {phase === "loading" ? <p className="mt-3 text-sm text-mauve">{locale === "RU" ? "Ищу время…" : "Szukam godzin…"}</p> : null}
       {error ? <p className="mt-3 text-sm text-berry">{error}</p> : null}
-      {!loading && !closed && slots.length === 0 ? <p className="mt-3 text-sm text-mauve">{copy.noSlots}</p> : null}
-      {!loading && !closed && !slots.some((slot) => slot.available) ? (
+      {phase === "ready" && !closed && slots.length === 0 ? <p className="mt-3 text-sm text-mauve">{copy.noSlots}</p> : null}
+      {phase === "ready" && !closed && !slots.some((slot) => slot.available) ? (
         <WaitlistForm date={activeDate} serviceName={findVariant(variantId ?? "")?.group.name ?? copy.book} />
       ) : null}
       <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 [scrollbar-width:thin]">
@@ -159,7 +169,7 @@ export function StepDateTime() {
                         ? "cursor-not-allowed bg-ink/5 text-mauve line-through"
                         : selected
                           ? "bg-berry text-white"
-                          : "bg-white text-ink ring-1 ring-pink-200"
+                          : "bg-blush text-ink ring-1 ring-berry/30"
                     }`}
                   >
                     {formatWarsawTime(slot.start)}

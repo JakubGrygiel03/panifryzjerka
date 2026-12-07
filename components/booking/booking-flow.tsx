@@ -40,7 +40,7 @@ export function BookingFlow({ services, lengthGuide = DEFAULT_LENGTH_GUIDE }: { 
   const canNext = (step === 1 && Boolean(variantId)) || (step === 3 && Boolean(slotStart));
 
   return (
-    <div className="flex min-h-[32rem] flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {confirmation ? null : (
         <div className="shrink-0 px-5 pt-4 sm:px-6">
           <ol className="grid grid-cols-3 gap-2">

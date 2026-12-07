@@ -1,7 +1,5 @@
-import { mkdir, rename, writeFile } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
-import path from "node:path";
 import { findVariant, SERVICE_CATALOG } from "@/lib/booking/catalog";
+import { readJson, saveDocument } from "@/lib/persist/documents";
 import type { ServiceGroup } from "@/lib/booking/types";
 import { FAQ } from "@/lib/content/guides";
 import type { HomeSection } from "@/lib/cms/section-types";
@@ -9,8 +7,6 @@ import type { DeviceVisibility } from "@/lib/cms/devices";
 import type { ComparisonPair } from "@/lib/cms/showcase-types";
 import { DEFAULT_LENGTH_GUIDE, LENGTH_ORDER, type LengthGuide, type LengthGuideItem } from "@/lib/content/length-guide";
 import type { OpeningHour, Review, SalonContent, SalonSettings } from "@/lib/content/types";
-
-const FILE = path.join(process.cwd(), "data", "cms.json");
 
 export type FaqItem = { q: string; a: string; ru?: { q: string; a: string } };
 export type PricePatch = { priceCents: number; durationMinutes: number };
@@ -28,25 +24,13 @@ type CmsFile = {
   lengthGuide?: { note?: string; items?: Partial<LengthGuideItem>[]; ru?: { note?: string; items?: Partial<LengthGuideItem>[] } };
 };
 
-function readFile(): CmsFile {
-  if (!existsSync(FILE)) return {};
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(FILE, "utf8"));
-    return parsed && typeof parsed === "object" ? (parsed as CmsFile) : {};
-  } catch {
-    return {};
-  }
-}
-
 export async function writeCms(next: CmsFile) {
-  await mkdir(path.dirname(FILE), { recursive: true });
-  const temp = `${FILE}.tmp`;
-  await writeFile(temp, JSON.stringify(next, null, 2), "utf8");
-  await rename(temp, FILE);
+  await saveDocument("cms", next);
 }
 
-export function readCms(): CmsFile {
-  return readFile();
+export async function readCms(): Promise<CmsFile> {
+  const value = await readJson<CmsFile>("cms", {});
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
 function clamp(value: unknown, min: number, max: number, fallback: number) {
@@ -61,8 +45,8 @@ function clampDecimal(value: unknown, min: number, max: number, fallback: number
   return Math.min(max, Math.max(min, Math.round(number * 10) / 10));
 }
 
-export function applyCms(content: SalonContent): SalonContent {
-  const cms = readFile();
+export async function applyCms(content: SalonContent): Promise<SalonContent> {
+  const cms = await readCms();
   const settings = { ...content.settings, ...(cms.settings ?? {}) };
   if (!Array.isArray(settings.openingHours) || settings.openingHours.length === 0) {
     settings.openingHours = content.settings.openingHours;
@@ -131,8 +115,8 @@ function textOr(value: unknown, fallback: string, max: number) {
   return text || fallback;
 }
 
-export function getLengthGuide(): LengthGuide {
-  const saved = readFile().lengthGuide;
+export async function getLengthGuide(): Promise<LengthGuide> {
+  const saved = (await readCms()).lengthGuide;
   const items = LENGTH_ORDER.map((id) => {
     const fallback = DEFAULT_LENGTH_GUIDE.items.find((item) => item.id === id) as LengthGuideItem;
     const row = saved?.items?.find((item) => item?.id === id);
@@ -157,8 +141,8 @@ export function getLengthGuide(): LengthGuide {
   return { note: textOr(saved?.note, DEFAULT_LENGTH_GUIDE.note, 240), items, ru: hasRu ? { note: noteRu, items: ruItems } : undefined };
 }
 
-export function getFaqItems(): FaqItem[] {
-  const saved = readFile().faq;
+export async function getFaqItems(): Promise<FaqItem[]> {
+  const saved = (await readCms()).faq;
   if (!saved?.length) return FAQ.map((item) => ({ q: item.q, a: item.a }));
   const clean = saved
     .map((item) => {
@@ -172,8 +156,8 @@ export function getFaqItems(): FaqItem[] {
   return clean.length ? clean : FAQ.map((item) => ({ q: item.q, a: item.a }));
 }
 
-export function findPublishedVariant(variantId: string) {
-  const prices = readFile().prices ?? {};
+export async function findPublishedVariant(variantId: string) {
+  const prices = (await readCms()).prices ?? {};
   const match = findVariant(variantId);
   if (!match) return undefined;
   const patch = prices[variantId];
@@ -188,8 +172,8 @@ export function findPublishedVariant(variantId: string) {
   };
 }
 
-export function currentPrices(): Record<string, PricePatch> {
-  const saved = readFile().prices ?? {};
+export async function currentPrices(): Promise<Record<string, PricePatch>> {
+  const saved = (await readCms()).prices ?? {};
   const prices: Record<string, PricePatch> = {};
   for (const group of SERVICE_CATALOG) {
     for (const variant of group.variants) {

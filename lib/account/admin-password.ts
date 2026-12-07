@@ -18,15 +18,16 @@ function readFileHash() {
 }
 
 async function readRemoteHash() {
-  if (!isSupabaseAdminConfigured()) return "";
+  if (!isSupabaseAdminConfigured()) return null;
   const admin = createAdminClient();
   const { data, error } = await admin.from("admin_credentials").select("password_hash").eq("id", 1).maybeSingle();
-  if (error || !data || typeof data.password_hash !== "string") return "";
-  return data.password_hash;
+  if (error) throw new Error("Nie udało się sprawdzić hasła.");
+  return data && typeof data.password_hash === "string" ? data.password_hash : "";
 }
 
 export async function adminPasswordMatches(password: string) {
-  const override = (await readRemoteHash()) || readFileHash();
+  const remote = await readRemoteHash();
+  const override = remote === null ? readFileHash() : remote;
   if (override) return verifyPassword(password, override);
   const expected = process.env.ADMIN_PASSWORD?.trim() ?? "";
   return Boolean(expected) && passwordsMatch(password, expected);
@@ -41,10 +42,12 @@ async function writeFileHash(hash: string) {
 
 export async function setAdminPassword(password: string) {
   const hash = hashPassword(password);
-  if (isSupabaseAdminConfigured()) {
-    const admin = createAdminClient();
-    const { error } = await admin.from("admin_credentials").upsert({ id: 1, password_hash: hash });
-    if (!error) return;
+  if (!isSupabaseAdminConfigured()) {
+    if (process.env.NODE_ENV === "production") throw new Error("Zmiana hasła wymaga konfiguracji Supabase.");
+    await writeFileHash(hash);
+    return;
   }
-  await writeFileHash(hash);
+  const admin = createAdminClient();
+  const { error } = await admin.from("admin_credentials").upsert({ id: 1, password_hash: hash });
+  if (error) throw new Error("Nie udało się zapisać hasła.");
 }

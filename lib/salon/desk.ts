@@ -1,7 +1,4 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import path from "node:path";
-
-const FILE = path.join(process.cwd(), "data", "desk.json");
+import { readJson, saveDocument } from "@/lib/persist/documents";
 
 export type WaitEntry = {
   id: string;
@@ -50,28 +47,18 @@ export function phoneKey(phone: string) {
 }
 
 async function readDesk(): Promise<DeskFile> {
-  try {
-    const raw = (await readFile(FILE, "utf8")).replace(/^\uFEFF/, "").trim();
-    if (!raw) return empty();
-    const parsed = JSON.parse(raw) as Partial<DeskFile>;
-    return {
-      notes: parsed.notes && typeof parsed.notes === "object" ? parsed.notes : {},
-      waitlist: Array.isArray(parsed.waitlist) ? parsed.waitlist : [],
-      vouchers: Array.isArray(parsed.vouchers) ? parsed.vouchers : [],
-      sent: Array.isArray(parsed.sent) ? parsed.sent.filter((item) => typeof item === "string") : [],
-      takings: parsed.takings && typeof parsed.takings === "object" ? parsed.takings : {},
-    };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return empty();
-    throw error;
-  }
+  const parsed = await readJson<Partial<DeskFile>>("desk", empty());
+  return {
+    notes: parsed.notes && typeof parsed.notes === "object" ? parsed.notes : {},
+    waitlist: Array.isArray(parsed.waitlist) ? parsed.waitlist : [],
+    vouchers: Array.isArray(parsed.vouchers) ? parsed.vouchers : [],
+    sent: Array.isArray(parsed.sent) ? parsed.sent.filter((item) => typeof item === "string") : [],
+    takings: parsed.takings && typeof parsed.takings === "object" ? parsed.takings : {},
+  };
 }
 
 async function writeDesk(data: DeskFile) {
-  await mkdir(path.dirname(FILE), { recursive: true });
-  const temp = `${FILE}.tmp`;
-  await writeFile(temp, JSON.stringify(data, null, 2), "utf8");
-  await rename(temp, FILE);
+  await saveDocument("desk", data);
 }
 
 export async function readNotes() {

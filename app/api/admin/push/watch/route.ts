@@ -21,12 +21,13 @@ export async function GET() {
   } catch {
     return NextResponse.json({ visits: [] });
   }
-  const visits = rows
+  const visits = await Promise.all(
+    rows
     .filter((row) => row.status !== "cancelled" && new Date(row.createdAt).getTime() >= since)
     .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
     .slice(0, 30)
-    .map((row) => {
-      const match = findPublishedVariant(row.serviceId);
+    .map(async (row) => {
+      const match = await findPublishedVariant(row.serviceId);
       const when = `${formatWarsawDate(row.startsAt)} ${formatWarsawTime(row.startsAt)}`;
       return {
         id: row.id,
@@ -34,7 +35,8 @@ export async function GET() {
         body: `${row.customerName}, ${match?.group.name ?? "Wizyta"}, ${when}`,
         url: `/admin/kalendarz?date=${warsawToday(new Date(row.startsAt))}`,
       };
-    });
+    }),
+  );
 
   return NextResponse.json({ visits }, { headers: { "cache-control": "no-store" } });
 }

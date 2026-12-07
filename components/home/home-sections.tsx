@@ -33,13 +33,20 @@ function Band({ tone, devices, className, children }: { tone: "paper" | "blush";
   );
 }
 
-export function HomeSections({ sections, content, locale = "PL" }: { sections: HomeSection[]; content: SalonContent; locale?: Locale }) {
+export async function HomeSections({ sections, content, locale = "PL" }: { sections: HomeSection[]; content: SalonContent; locale?: Locale }) {
   const tel = phoneHref(content.settings.phone);
   const mensVariantId = content.services.find((service) => service.id === "strzyzenie-meskie")?.variants[0]?.id ?? "";
   const shown = sections.map((section) => presentSection(section, locale));
-  const faq = getFaqItems().map((item) => presentFaq(item, locale));
-  const lengthGuide = presentLengthGuide(getLengthGuide(), locale);
-  const comparisons = getComparisons().map((item) => presentComparison(item, locale));
+  const [faqItems, lengthGuideSource, comparisonItems, slides, photos] = await Promise.all([
+    getFaqItems(),
+    getLengthGuide(),
+    getComparisons(),
+    getHeroSlides(),
+    galleryPhotos(),
+  ]);
+  const faq = faqItems.map((item) => presentFaq(item, locale));
+  const lengthGuide = presentLengthGuide(lengthGuideSource, locale);
+  const comparisons = comparisonItems.map((item) => presentComparison(item, locale));
   const reviews = content.reviews.map((review) => presentReview(review, locale)).filter((review) => review.name.trim() && review.text.trim());
   let band = 0;
 
@@ -60,7 +67,7 @@ export function HomeSections({ sections, content, locale = "PL" }: { sections: H
               phoneHref={tel}
               title={section.title}
               lead={section.body}
-              slides={getHeroSlides()}
+              slides={slides}
             />
             </div>
           );
@@ -96,7 +103,7 @@ export function HomeSections({ sections, content, locale = "PL" }: { sections: H
                 <ComparisonGrid items={comparisons} />
               </div>
               <div className="mt-10">
-                <WorkGallery photos={galleryPhotos()} />
+                <WorkGallery photos={photos} />
               </div>
             </section>
             </Band>

@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { labelForPath } from "@/lib/analytics/labels";
+import { createAdminClient, isSupabaseAdminConfigured } from "@/lib/supabase/admin";
 
 const FILE = path.join(process.cwd(), "data", "analytics.json");
 
@@ -12,7 +13,7 @@ export type AnalyticsEvent = {
   visitor?: string;
 };
 
-function readEvents(): AnalyticsEvent[] {
+function readLocal(): AnalyticsEvent[] {
   if (!existsSync(FILE)) return [];
   try {
     const parsed: unknown = JSON.parse(readFileSync(FILE, "utf8"));
@@ -23,15 +24,57 @@ function readEvents(): AnalyticsEvent[] {
   }
 }
 
-export function recordEvent(event: Omit<AnalyticsEvent, "at">) {
-  try {
-    const events = readEvents();
-    events.push({ ...event, at: new Date().toISOString() });
-    mkdirSync(path.dirname(FILE), { recursive: true });
-    writeFileSync(FILE, JSON.stringify(events.slice(-5000)));
-  } catch {
-    // Na hostingu bez zapisu na dysk wizyta zostaje niezliczona.
+function writeLocal(events: AnalyticsEvent[]) {
+  mkdirSync(path.dirname(FILE), { recursive: true });
+  writeFileSync(FILE, JSON.stringify(events.slice(-5000)));
+}
+
+export async function recordEvent(event: Omit<AnalyticsEvent, "at">) {
+  const row = { ...event, at: new Date().toISOString() };
+  if (isSupabaseAdminConfigured()) {
+    const admin = createAdminClient();
+    const { error } = await admin.from("analytics_events").insert({
+      at: row.at,
+      type: row.type,
+      path: row.path,
+      label: row.label ?? null,
+      visitor: row.visitor ?? null,
+    });
+    if (error) return;
+    if (Math.random() < 0.02) {
+      const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
+      await admin.from("analytics_events").delete().lt("at", cutoff);
+    }
+    return;
   }
+  if (process.env.NODE_ENV === "production") return;
+  try {
+    const events = readLocal();
+    events.push(row);
+    writeLocal(events);
+  } catch {
+    // Lokalny plik jest tylko zapasem na komputerze dewelopera.
+  }
+}
+
+async function loadEvents(): Promise<AnalyticsEvent[]> {
+  if (!isSupabaseAdminConfigured()) return readLocal();
+  const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("analytics_events")
+    .select("at, type, path, label, visitor")
+    .gte("at", since)
+    .order("at", { ascending: false })
+    .limit(5000);
+  if (error || !data) return [];
+  return data.map((row) => ({
+    at: row.at as string,
+    type: row.type as AnalyticsEvent["type"],
+    path: row.path as string,
+    label: (row.label as string | null) ?? undefined,
+    visitor: (row.visitor as string | null) ?? undefined,
+  }));
 }
 
 function people(events: AnalyticsEvent[]) {
@@ -46,8 +89,8 @@ function rank(map: Map<string, number>, limit = 6) {
     .map(([label, count]) => ({ label, count }));
 }
 
-export function summarizeAnalytics() {
-  const events = readEvents();
+export async function summarizeAnalytics() {
+  const events = await loadEvents();
   const now = Date.now();
   const within = (days: number) => events.filter((event) => now - new Date(event.at).getTime() < days * 86_400_000);
   const recent = within(30);

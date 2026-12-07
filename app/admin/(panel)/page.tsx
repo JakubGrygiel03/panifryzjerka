@@ -9,7 +9,7 @@ export default async function AdminHomePage() {
     <AdminHome
       services={content.services.length}
       reviews={content.reviews.length}
-      questions={getFaqItems().length}
+      questions={(await getFaqItems()).length}
       today={pulse.today}
       waiting={pulse.waiting}
     />
