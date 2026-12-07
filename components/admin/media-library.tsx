@@ -69,7 +69,7 @@ export function PhotoGrid({
                 onClick={() => onSelect(item.src)}
                 className={`relative aspect-square w-full overflow-hidden rounded-xl bg-white ring-2 ${active ? "ring-berry" : "ring-transparent"} disabled:opacity-40`}
               >
-                <Image src={item.src} alt="" fill sizes="120px" quality={50} className="object-cover" />
+                <Image src={item.src} alt="" fill sizes="120px" quality={60} className="object-cover" />
               </button>
             </li>
           );

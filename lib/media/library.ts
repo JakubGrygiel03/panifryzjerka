@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import sharp from "sharp";
 import { readCms } from "@/lib/cms/store";
 import { readJson, saveDocument } from "@/lib/persist/documents";
 import { createAdminClient, isSupabaseAdminConfigured } from "@/lib/supabase/admin";
@@ -132,6 +131,7 @@ function toRef(entry: MediaEntry): MediaRef {
 }
 
 async function encode(input: Buffer) {
+  const { default: sharp } = await import("sharp");
   const pipeline = sharp(input, { limitInputPixels: 48_000_000, sequentialRead: true, failOn: "error" }).rotate();
   async function render(quality: number) {
     return pipeline
@@ -222,13 +222,29 @@ async function removeUploadInner(src: string) {
   await writeIndex({ items: index.items.filter((item) => item.src !== src) });
 }
 
+async function listMediaInner(): Promise<MediaRef[]> {
+  const [current, catalogFiles, localUploads] = await Promise.all([
+    readIndex().catch(() => ({ items: [] })),
+    collect(SALON_DIR, "/salon/", "catalog"),
+    isSupabaseAdminConfigured() ? Promise.resolve([]) : collect(LIBRARY_DIR, "/salon/library/", "upload"),
+  ]);
+  const bySrc = new Map<string, MediaRef>();
+  const catalogEntries: MediaRef[] =
+    catalogFiles.length > 0
+      ? catalogFiles.map(({ src, bytes, kind }) => ({ src, bytes, kind }))
+      : current.items.filter((item) => item.kind === "catalog").map(toRef);
+  for (const item of catalogEntries) bySrc.set(item.src, item);
+  for (const item of localUploads) bySrc.set(item.src, { src: item.src, bytes: item.bytes, kind: item.kind });
+  if (isSupabaseAdminConfigured()) {
+    for (const item of current.items) {
+      if (item.kind === "upload") bySrc.set(item.src, toRef(item));
+    }
+  }
+  return [...bySrc.values()].sort((a, b) => a.src.localeCompare(b.src, "pl"));
+}
+
 export function listMedia() {
-  return exclusive(async () => {
-    const index = await refreshIndex();
-    return index.items
-      .map(toRef)
-      .sort((a, b) => a.src.localeCompare(b.src, "pl"));
-  });
+  return exclusive(() => listMediaInner());
 }
 
 export function storeUpload(input: Buffer) {
