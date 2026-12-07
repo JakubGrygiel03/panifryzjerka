@@ -15,6 +15,7 @@ import type {
   StoredAppointment,
 } from "@/lib/booking/types";
 import { bookingBackend } from "@/lib/booking/backend";
+import { phoneKey } from "@/lib/salon/desk";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const FILE = path.join(process.cwd(), "data", "local-booking.json");
@@ -314,6 +315,39 @@ export async function updateAppointmentStatus(id: string, status: AppointmentSta
     if (!row) throw new Error("Nie znaleziono wizyty.");
     row.status = status;
     await writeLocal(rows);
+  });
+}
+
+export async function deleteAppointmentsByPhone(phone: string): Promise<number> {
+  const key = phoneKey(phone);
+  if (!key) throw new Error("Brak numeru telefonu.");
+
+  const backend = bookingBackend();
+  if (backend === "unconfigured") throw new Error("Panel wymaga konfiguracji Supabase.");
+
+  if (backend === "supabase") {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("appointments")
+      .select("id, customer_phone")
+      .eq("tenant_id", SALON.tenantId)
+      .limit(2000);
+    if (error) throw new Error(error.message);
+    const ids = ((data ?? []) as { id: string; customer_phone: string }[])
+      .filter((row) => phoneKey(row.customer_phone) === key)
+      .map((row) => row.id);
+    if (ids.length === 0) return 0;
+    const { error: deleteError } = await admin.from("appointments").delete().in("id", ids).eq("tenant_id", SALON.tenantId);
+    if (deleteError) throw new Error(deleteError.message);
+    return ids.length;
+  }
+
+  return enqueue(async () => {
+    const rows = await readLocal();
+    const next = rows.filter((row) => phoneKey(row.customerPhone) !== key);
+    const removed = rows.length - next.length;
+    if (removed > 0) await writeLocal(next);
+    return removed;
   });
 }
 

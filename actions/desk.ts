@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { ADMIN_COOKIE, isAdminCookieValue } from "@/lib/cms/session";
-import { saveNote, setTaking, setWaitDone } from "@/lib/salon/desk";
+import { deleteAppointmentsByPhone } from "@/lib/booking/repository";
+import { deleteClientRecords, saveNote, setTaking, setWaitDone } from "@/lib/salon/desk";
 
 async function requireAdmin() {
   const store = await cookies();
@@ -18,6 +19,7 @@ function refresh() {
   revalidatePath("/admin/klientki");
   revalidatePath("/admin/rezerwa");
   revalidatePath("/admin/analityka");
+  revalidatePath("/admin/kalendarz");
 }
 
 export async function saveClientNote(phone: string, note: string) {
@@ -26,6 +28,15 @@ export async function saveClientNote(phone: string, note: string) {
   await saveNote(phone, clean);
   refresh();
   return "Notatka zapisana.";
+}
+
+export async function deleteClient(phone: string) {
+  await requireAdmin();
+  const clean = z.string().trim().min(3).max(40).parse(phone);
+  await deleteAppointmentsByPhone(clean);
+  await deleteClientRecords(clean);
+  refresh();
+  return "Klientka usunięta.";
 }
 
 export async function closeWait(id: string) {

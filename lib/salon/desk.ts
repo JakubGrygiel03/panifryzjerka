@@ -77,6 +77,17 @@ export async function saveNote(phone: string, note: string) {
   });
 }
 
+export async function deleteClientRecords(phone: string) {
+  const key = phoneKey(phone);
+  if (!key) throw new Error("Brak numeru telefonu.");
+  await enqueue(async () => {
+    const data = await readDesk();
+    delete data.notes[key];
+    data.waitlist = data.waitlist.filter((row) => phoneKey(row.phone) !== key);
+    await writeDesk(data);
+  });
+}
+
 export async function addWait(input: { name: string; phone: string; serviceName: string; date: string }) {
   return enqueue(async () => {
     const data = await readDesk();

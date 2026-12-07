@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { saveClientNote } from "@/actions/desk";
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { deleteClient, saveClientNote } from "@/actions/desk";
 import { AdminPageHeader, useSave } from "@/components/admin/editor";
 import { useWritingLocale } from "@/components/admin/writing-locale";
 import { adminCopy } from "@/lib/i18n/admin";
@@ -10,11 +11,13 @@ import type { ClientCard } from "@/lib/salon/report";
 export function ClientsView({ clients }: { clients: ClientCard[] }) {
   const copy = adminCopy(useWritingLocale());
   const [query, setQuery] = useState("");
+  const [hidden, setHidden] = useState<string[]>([]);
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return clients;
-    return clients.filter((client) => `${client.name} ${client.phone} ${client.note}`.toLowerCase().includes(needle));
-  }, [clients, query]);
+    const visible = clients.filter((client) => !hidden.includes(client.key));
+    if (!needle) return visible;
+    return visible.filter((client) => `${client.name} ${client.phone} ${client.note}`.toLowerCase().includes(needle));
+  }, [clients, hidden, query]);
 
   return (
     <div>
@@ -28,16 +31,19 @@ export function ClientsView({ clients }: { clients: ClientCard[] }) {
       {shown.length === 0 ? <p className="text-sm text-mauve">{copy.noClients}</p> : null}
       <div className="grid gap-4">
         {shown.map((client) => (
-          <ClientRow key={client.key} client={client} />
+          <ClientRow key={client.key} client={client} onDeleted={() => setHidden((current) => [...current, client.key])} />
         ))}
       </div>
     </div>
   );
 }
 
-function ClientRow({ client }: { client: ClientCard }) {
+function ClientRow({ client, onDeleted }: { client: ClientCard; onDeleted: () => void }) {
   const copy = adminCopy(useWritingLocale());
+  const router = useRouter();
   const [note, setNote] = useState(client.note);
+  const [pendingDelete, startDelete] = useTransition();
+  const [deleteError, setDeleteError] = useState("");
   const save = useSave(() => saveClientNote(client.phone, note));
   const status: Record<ClientCard["visits"][number]["status"], string> = {
     confirmed: copy.statusConfirmed,
@@ -45,6 +51,20 @@ function ClientRow({ client }: { client: ClientCard }) {
     cancelled: copy.statusCancelled,
     no_show: copy.statusNoShow,
   };
+
+  function onDelete() {
+    if (!window.confirm(`${copy.deleteClientConfirm}\n\n${client.name} · ${client.phone}`)) return;
+    setDeleteError("");
+    startDelete(async () => {
+      try {
+        await deleteClient(client.phone);
+        onDeleted();
+        router.refresh();
+      } catch (error) {
+        setDeleteError(error instanceof Error ? error.message : "Nie udało się usunąć.");
+      }
+    });
+  }
 
   return (
     <article className="rounded-[1.5rem] bg-white p-5 ring-1 ring-pink-100">
@@ -64,11 +84,20 @@ function ClientRow({ client }: { client: ClientCard }) {
             className="mt-1 w-full rounded-2xl border border-pink-200 px-3 py-2 text-sm outline-none focus:border-berry"
           />
         </label>
-        <div className="mt-2 flex items-center gap-3">
-          <button type="submit" disabled={save.pending} className="rounded-full bg-berry px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-60">
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={save.pending || pendingDelete} className="rounded-full bg-berry px-4 py-1.5 text-sm font-semibold text-white disabled:opacity-60">
             {save.pending ? copy.saving : copy.save}
           </button>
+          <button
+            type="button"
+            disabled={pendingDelete || save.pending}
+            onClick={onDelete}
+            className="rounded-full px-4 py-1.5 text-sm font-semibold text-berry ring-1 ring-berry/30 hover:bg-blush disabled:opacity-60"
+          >
+            {pendingDelete ? copy.deleting : copy.deleteClient}
+          </button>
           {save.message ? <p className="text-sm text-ink">{save.message}</p> : null}
+          {deleteError ? <p className="text-sm text-berry">{deleteError}</p> : null}
         </div>
       </form>
       <ul className="mt-4 divide-y divide-pink-100">
