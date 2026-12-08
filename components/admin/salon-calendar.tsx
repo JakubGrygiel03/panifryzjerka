@@ -27,6 +27,79 @@ function urlBase64ToUint8Array(value: string) {
   return output;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error(label)), ms);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function getActiveRegistration(): Promise<ServiceWorkerRegistration> {
+  const registration = await withTimeout(
+    navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/" }),
+    10_000,
+    "Rejestracja usługi powiadomień trwała zbyt długo.",
+  );
+  if (registration.active) return registration;
+  const worker = registration.installing || registration.waiting;
+  if (worker) {
+    await new Promise<void>((resolve, reject) => {
+      if (worker.state === "activated" || registration.active) {
+        resolve();
+        return;
+      }
+      if (worker.state === "redundant") {
+        reject(new Error("Usługa powiadomień została zatrzymana."));
+        return;
+      }
+      const timer = window.setTimeout(() => reject(new Error("Aktywacja usługi powiadomień trwała zbyt długo.")), 10_000);
+      worker.addEventListener("statechange", () => {
+        if (worker.state === "activated" || registration.active) {
+          window.clearTimeout(timer);
+          resolve();
+        } else if (worker.state === "redundant") {
+          window.clearTimeout(timer);
+          reject(new Error("Usługa powiadomień została zatrzymana."));
+        }
+      });
+    });
+  }
+  if (registration.active) return registration;
+  return withTimeout(navigator.serviceWorker.ready, 8_000, "Usługa powiadomień nie uruchomiła się na tej stronie.");
+}
+
+async function ensurePushSubscription(registration: ServiceWorkerRegistration, vapidPublicKey: string) {
+  const key = urlBase64ToUint8Array(vapidPublicKey);
+  const existing = await registration.pushManager.getSubscription();
+  if (existing) {
+    try {
+      const currentKey = existing.options?.applicationServerKey;
+      const sameKey =
+        currentKey &&
+        currentKey.byteLength === key.byteLength &&
+        new Uint8Array(currentKey).every((byte, index) => byte === key[index]);
+      if (sameKey) return existing;
+      await existing.unsubscribe();
+    } catch {
+      await existing.unsubscribe().catch(() => undefined);
+    }
+  }
+  return withTimeout(
+    registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }),
+    12_000,
+    "Przeglądarka nie odpowiedziała na próbę włączenia powiadomień (sprawdź, czy nie blokuje usług push albo trybu prywatnego).",
+  );
+}
+
 export function SalonCalendar({
   day,
   month,
@@ -47,6 +120,7 @@ export function SalonCalendar({
   const [pending, startTransition] = useTransition();
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [pushPending, setPushPending] = useState(false);
   const [pushMessage, setPushMessage] = useState("");
   const [refreshedAt, setRefreshedAt] = useState("");
 
@@ -63,14 +137,8 @@ export function SalonCalendar({
     if (!vapidPublicKey || !("Notification" in window) || Notification.permission !== "granted" || pushRefreshStarted) return;
     pushRefreshStarted = true;
     void (async () => {
-      const registration = await navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/" });
-      const ready = registration.active ? registration : await navigator.serviceWorker.ready;
-      const current = await ready.pushManager.getSubscription();
-      if (current) await current.unsubscribe();
-      const subscription = await ready.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-      });
+      const registration = await getActiveRegistration();
+      const subscription = await ensurePushSubscription(registration, vapidPublicKey);
       await fetch("/api/admin/push/subscribe", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -106,52 +174,62 @@ export function SalonCalendar({
   }
 
   async function enablePush() {
-    setPushMessage("");
+    if (pushPending) return;
+    setPushPending(true);
+    setPushMessage("Włączam powiadomienia…");
     try {
+      if (!window.isSecureContext) {
+        setPushMessage("Powiadomienia działają tylko pod bezpiecznym adresem HTTPS (np. panifryzjerka.pl).");
+        return;
+      }
       if (!vapidPublicKey) {
         setPushMessage("Powiadomienia nie są jeszcze skonfigurowane na serwerze.");
         return;
       }
-      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
-        setPushMessage("Na iPhonie dodaj najpierw Terminarz do ekranu początkowego i włącz powiadomienia z tej ikony.");
+      if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+        setPushMessage("Na iPhonie dodaj najpierw Terminarz do ekranu początkowego (Safari → Udostępnij → Do ekranu początkowego) i otwórz go z tej ikony.");
         return;
       }
-      const permission = await Notification.requestPermission();
+      if (Notification.permission === "denied") {
+        setPushMessage("Powiadomienia są zablokowane w tej przeglądarce. Kliknij ikonę kłódki / ustawień obok adresu strony i zezwól na powiadomienia.");
+        return;
+      }
+      const permission =
+        Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
       if (permission !== "granted") {
-        setPushMessage("Powiadomienia są wyłączone. Włącz je w ustawieniach przeglądarki dla tej strony.");
+        setPushMessage("Powiadomienia nie zostały włączone — nie udzielono zgody w przeglądarce.");
         return;
       }
-      const registration = await navigator.serviceWorker.register("/admin/sw.js", { scope: "/admin/" });
-      const worker = registration.installing || registration.waiting;
-      if (worker && !registration.active) {
-        await new Promise<void>((resolve, reject) => {
-          const timer = window.setTimeout(() => reject(new Error("timeout")), 10000);
-          worker.addEventListener("statechange", () => {
-            if (worker.state === "activated") {
-              window.clearTimeout(timer);
-              resolve();
-            }
-            if (worker.state === "redundant") {
-              window.clearTimeout(timer);
-              reject(new Error("redundant"));
-            }
-          });
-        });
-      }
-      const ready = await navigator.serviceWorker.ready;
-      const subscription = await ready.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-      });
-      const response = await fetch("/api/admin/push/subscribe", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(subscription.toJSON()),
-      });
+      const registration = await getActiveRegistration();
+      const subscription = await ensurePushSubscription(registration, vapidPublicKey);
+      const response = await withTimeout(
+        fetch("/api/admin/push/subscribe", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(subscription.toJSON()),
+        }),
+        10_000,
+        "Serwer nie odpowiedział podczas zapisywania powiadomień.",
+      );
       const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-      setPushMessage(response.ok ? "Powiadomienia są włączone na tym telefonie." : payload?.error || "Nie udało się włączyć powiadomień.");
-    } catch {
-      setPushMessage("Nie udało się włączyć powiadomień. Odśwież terminarz i spróbuj jeszcze raz.");
+      if (!response.ok) {
+        setPushMessage(payload?.error || "Nie udało się zapisać powiadomień na serwerze.");
+        return;
+      }
+      setPushMessage("Powiadomienia są włączone na tym urządzeniu.");
+      await registration
+        .showNotification("Terminarz PaniFryzjerka", {
+          body: "Powiadomienia o nowych wizytach działają.",
+          icon: "/icon-terminarz-192.png",
+          badge: "/icon-terminarz-192.png",
+          tag: "test-powiadomienie",
+        })
+        .catch(() => undefined);
+    } catch (caught) {
+      const detail = caught instanceof Error && caught.message ? caught.message : "";
+      setPushMessage(detail ? `Nie udało się włączyć powiadomień: ${detail}` : "Nie udało się włączyć powiadomień. Odśwież terminarz i spróbuj jeszcze raz.");
+    } finally {
+      setPushPending(false);
     }
   }
 
@@ -363,13 +441,14 @@ export function SalonCalendar({
         </div>
         <button
           type="button"
+          disabled={pushPending}
           onClick={() => void enablePush()}
-          className="mt-4 inline-flex items-center gap-2 rounded-full bg-berry px-5 py-3 text-sm font-semibold text-white"
+          className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-full bg-berry px-5 py-3 text-sm font-semibold text-white hover:bg-berry-deep disabled:opacity-60"
         >
           <Bell size={16} aria-hidden />
-          Włącz powiadomienia
+          {pushPending ? "Włączam powiadomienia…" : "Włącz powiadomienia"}
         </button>
-        {pushMessage ? <p className="mt-3 text-sm text-ink">{pushMessage}</p> : null}
+        {pushMessage ? <p className="mt-3 text-sm font-medium text-ink" role="status" aria-live="polite">{pushMessage}</p> : null}
       </section>
     </div>
   );
